@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voice to Multi-Instrument MP3</title>
+  <!-- MP3 encoder (lamejs) -->
+<script src="./lame.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --success: #22c55e;
+      --danger: #ef4444;
+      --border: #334155;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 2rem 1rem;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 900px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.1rem;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.35rem;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      align-items: center;
+    }
+
+    button, select {
+      font: inherit;
+      padding: 0.55rem 0.9rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled), select:hover {
+      border-color: var(--accent);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: var(--accent);
+      color: #082f49;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+
+    button.recording {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    button.export {
+      background: var(--success);
+      border-color: var(--success);
+      color: #052e16;
+      font-weight: 600;
+    }
+
+    .meters {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.75rem;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+      text-align: center;
+    }
+
+    .meter-label {
+      font-size: 0.78rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .meter-value {
+      font-size: 1.4rem;
+      font-weight: 700;
+      margin-top: 0.25rem;
+      color: var(--accent);
+    }
+
+    .subbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 220px;
+      resize: vertical;
+      font: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.95rem;
+      line-height: 1.6;
+      padding: 1rem;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0b1220;
+      color: var(--text);
+    }
+
+    .hint {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <h1>Voice to Multi-Instrument MP3</h1>
+      <div class="controls">
+        <select id="instrumentSelect" aria-label="Target instrument">
+          <option value="acoustic_piano" selected>Acoustic Piano</option>
+          <option value="electric_piano">Electric Piano</option>
+          <option value="acoustic_guitar">Acoustic Guitar</option>
+          <option value="electric_guitar">Electric Guitar</option>
+          <option value="church_organ">Church Organ</option>
+          <option value="normal_drums">Normal Drums (Beatbox)</option>
+          <option value="electric_drums">Electric Drums (Beatbox)</option>
+        </select>
+        <button id="recordBtn" class="primary" type="button">Start Recording</button>
+        <button id="previewBtn" type="button" disabled>Play Track</button>
+        <button id="exportBtn" class="export" type="button" disabled>Export MP3</button>
+        <button id="clearBtn" type="button">Clear</button>
+      </div>
+    </header>
+
+    <div class="meters">
+      <div>
+        <div class="meter-label">Live Detection</div>
+        <div id="liveDetect" class="meter-value">—</div>
+      </div>
+      <div>
+        <div class="meter-label">Pitch / Centroid</div>
+        <div id="liveMetric" class="meter-value">0 Hz</div>
+      </div>
+      <div>
+        <div class="meter-label">Events</div>
+        <div id="eventCount" class="meter-value">0</div>
+      </div>
+      <div>
+        <div class="meter-label">Active Mode</div>
+        <div id="modeBadge" class="meter-value">MELODIC</div>
+      </div>
+    </div>
+
+    <div class="subbar">
+      <div id="statusText">
+        Select an instrument, click "Start Recording", and sing notes (or beatbox for drums).
+      </div>
+      <div id="modeHint" class="hint">
+        Melodic mode: sing or hum sustained notes.
+      </div>
+    </div>
+
+    <textarea
+      id="eventsLog"
+      placeholder="Captured notes and drum hits will appear here..."
+      readonly
+    ></textarea>
+
+    <div class="hint">
+      Tip: You can switch instruments between takes to re-voice your track before exporting to MP3. Requires HTTPS or localhost and mic access.
+    </div>
+  </main>
+
+  <script>
+    const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+    const instrumentSelect = document.getElementById("instrumentSelect");
+    const recordBtn = document.getElementById("recordBtn");
+    const previewBtn = document.getElementById("previewBtn");
+    const exportBtn = document.getElementById("exportBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const liveDetectEl = document.getElementById("liveDetect");
+    const liveMetricEl = document.getElementById("liveMetric");
+    const eventCountEl = document.getElementById("eventCount");
+    const modeBadgeEl = document.getElementById("modeBadge");
+    const modeHintEl = document.getElementById("modeHint");
+    const statusText = document.getElementById("statusText");
+    const eventsLog = document.getElementById("eventsLog");
+
+    let audioCtx = null;
+    let analyser = null;
+    let micStream = null;
+    let rafId = null;
+    let isRecording = false;
+    let sessionStartTime = 0;
+
+    // Unified event list:
+    // Melodic: { kind: "note", timeSec, durationSec, midi, note, freq, instrument }
+    // Drum:    { kind: "drum", timeSec, type: "KICK"|"SNARE"|"HIHAT", centroidHz, instrument }
+    let capturedEvents = [];
+
+    // Melodic state
+    let currentNote = null;
+    const MIN_NOTE_SEC = 0.14;
+    const SILENCE_GAP_SEC = 0.16;
+
+    // Drum state
+    let prevRms = 0;
+    let lastHitTime = -999;
+
+    function isDrumInstrument(inst) {
+      return inst === "normal_drums" || inst === "electric_drums";
+    }
+
+    function updateModeUI() {
+      const inst = instrumentSelect.value;
+      const drums = isDrumInstrument(inst);
+      modeBadgeEl.textContent = drums ? "DRUMS" : "MELODIC";
+      modeHintEl.textContent = drums
+        ? 'Drum mode: beatbox "boots and cats" (Kick, Snare, Hi-Hat).'
+        : "Melodic mode: sing or hum sustained notes.";
+    }
+
+    instrumentSelect.addEventListener("change", () => {
+      updateModeUI();
+      refreshUI();
+    });
+
+    function freqToMidi(freq) {
+      return Math.round(69 + 12 * Math.log2(freq / 440));
+    }
+
+    function midiToFreq(midi) {
+      return 440 * Math.pow(2, (midi - 69) / 12);
+    }
+
+    function midiToNoteName(midi) {
+      const note = NOTE_NAMES[((midi % 12) + 12) % 12];
+      const octave = Math.floor(midi / 12) - 1;
+      return `${note}${octave}`;
+    }
+
+    function computeRms(buffer) {
+      let sumSq = 0;
+      for (let i = 0; i < buffer.length; i++) {
+        sumSq += buffer[i] * buffer[i];
+      }
+      return Math.sqrt(sumSq / buffer.length);
+    }
+
+    // Autocorrelation pitch detector for singing/humming
+    function autoCorrelate(buffer, sampleRate) {
+      const rms = computeRms(buffer);
+      if (rms < 0.015) return -1;
+
+      let r1 = 0;
+      let r2 = buffer.length - 1;
+      const threshold = 0.2;
+      for (let i = 0; i < buffer.length / 2; i++) {
+        if (Math.abs(buffer[i]) < threshold) r1 = i;
+        else break;
+      }
+      for (let i = buffer.length - 1; i > buffer.length / 2; i--) {
+        if (Math.abs(buffer[i]) < threshold) r2 = i;
+        else break;
+      }
+
+      const trimmed = buffer.slice(r1, r2);
+      const size = trimmed.length;
+      if (size < 2) return -1;
+
+      const corr = new Array(size).fill(0);
+      for (let lag = 0; lag < size; lag++) {
+        for (let i = 0; i < size - lag; i++) {
+          corr[lag] += trimmed[i] * trimmed[i + lag];
+        }
+      }
+
+      let dip = 0;
+      while (dip < size - 1 && corr[dip] > corr[dip + 1]) dip++;
+
+      let maxVal = -1;
+      let bestLag = -1;
+      for (let lag = dip; lag < size; lag++) {
+        if (corr[lag] > maxVal) {
+          maxVal = corr[lag];
+          bestLag = lag;
+        }
+      }
+
+      if (bestLag <= 0) return -1;
+
+      let shift = 0;
+      if (bestLag > 0 && bestLag < size - 1) {
+        const left = corr[bestLag - 1];
+        const center = corr[bestLag];
+        const right = corr[bestLag + 1];
+        const denom = 2 * (left - 2 * center + right);
+        if (denom !== 0) shift = (left - right) / denom;
+      }
+
+      const freq = sampleRate / (bestLag + shift);
+      if (freq < 65 || freq > 1200) return -1;
+      return freq;
+    }
+
+    // Spectral classifier for beatboxing -> Kick / Snare / Hi-Hat
+    function classifyDrumHit(freqData, sampleRate, fftSize) {
+      const binHz = sampleRate / fftSize;
+      let weightedSum = 0;
+      let magSum = 0;
+      let lowEnergy = 0;
+      let midEnergy = 0;
+      let highEnergy = 0;
+
+      const maxBin = Math.min(freqData.length - 1, Math.floor(9500 / binHz));
+      for (let i = 1; i <= maxBin; i++) {
+        const mag = freqData[i] / 255;
+        const hz = i * binHz;
+        weightedSum += hz * mag;
+        magSum += mag;
+
+        if (hz >= 50 && hz < 300) lowEnergy += mag * mag;
+        else if (hz >= 300 && hz < 2200) midEnergy += mag * mag;
+        else if (hz >= 2200 && hz <= 9500) highEnergy += mag * mag;
+      }
+
+      const centroidHz = magSum > 0 ? weightedSum / magSum : 0;
+      const totalBand = lowEnergy + midEnergy + highEnergy + 1e-6;
+      const lowRatio = lowEnergy / totalBand;
+      const highRatio = highEnergy / totalBand;
+
+      let type = "SNARE";
+      if (lowRatio > 0.46 && centroidHz < 950) type = "KICK";
+      else if (highRatio > 0.34 || centroidHz > 2400) type = "HIHAT";
+
+      return { type, centroidHz };
+    }
+
+    function commitCurrentNote(endTime) {
+      if (!currentNote) return;
+      const durationSec = endTime - currentNote.startTime;
+      if (durationSec >= MIN_NOTE_SEC) {
+        capturedEvents.push({
+          kind: "note",
+          timeSec: Math.max(0, currentNote.startTime - sessionStartTime),
+          durationSec,
+          midi: currentNote.midi,
+          note: currentNote.note,
+          freq: currentNote.freq,
+          instrument: instrumentSelect.value
+        });
+        refreshUI();
+      }
+      currentNote = null;
+    }
+
+    function refreshUI() {
+      eventCountEl.textContent = String(capturedEvents.length);
+      const hasEvents = capturedEvents.length > 0;
+      previewBtn.disabled = !hasEvents || isRecording;
+      exportBtn.disabled = !hasEvents || isRecording;
+
+      eventsLog.value = capturedEvents
+        .map((ev, i) => {
+          if (ev.kind === "drum") {
+            return `${i + 1}. [${ev.timeSec.toFixed(2)}s] ${ev.type} (${Math.round(ev.centroidHz)} Hz)`;
+          }
+          return `${i + 1}. [${ev.timeSec.toFixed(2)}s] ${ev.note} (${ev.freq.toFixed(1)} Hz) — ${ev.durationSec.toFixed(2)}s`;
+        })
+        .join("\n");
+      eventsLog.scrollTop = eventsLog.scrollHeight;
+    }
+
+    function analysisLoop() {
+      if (!isRecording || !analyser || !audioCtx) return;
+
+      const inst = instrumentSelect.value;
+      const drums = isDrumInstrument(inst);
+      const now = audioCtx.currentTime;
+
+      if (drums) {
+        const timeBuf = new Float32Array(analyser.fftSize);
+        const freqBuf = new Uint8Array(analyser.frequencyBinCount);
+        analyser.getFloatTimeDomainData(timeBuf);
+        analyser.getByteFrequencyData(freqBuf);
+
+        const rms = computeRms(timeBuf);
+        const minRms = 0.055;
+        const onsetDelta = 0.036;
+        const cooldownSec = 0.085;
+
+        if (rms > minRms && (rms - prevRms) > onsetDelta && (now - lastHitTime) >= cooldownSec) {
+          const { type, centroidHz } = classifyDrumHit(freqBuf, audioCtx.sampleRate, analyser.fftSize);
+          capturedEvents.push({
+            kind: "drum",
+            timeSec: Math.max(0, now - sessionStartTime),
+            type,
+            centroidHz,
+            instrument: inst
+          });
+          lastHitTime = now;
+          liveDetectEl.textContent = type;
+          liveMetricEl.textContent = `${Math.round(centroidHz)} Hz`;
+          refreshUI();
+        } else if (rms < minRms * 0.6) {
+          liveDetectEl.textContent = "—";
+          liveMetricEl.textContent = "0 Hz";
+        }
+        prevRms = rms * 0.65 + prevRms * 0.35;
+      } else {
+        const timeBuf = new Float32Array(analyser.fftSize);
+        analyser.getFloatTimeDomainData(timeBuf);
+        const freq = autoCorrelate(timeBuf, audioCtx.sampleRate);
+
+        if (freq > 0) {
+          const midi = freqToMidi(freq);
+          const noteName = midiToNoteName(midi);
+          const exactFreq = midiToFreq(midi);
+
+          liveDetectEl.textContent = noteName;
+          liveMetricEl.textContent = `${freq.toFixed(1)} Hz`;
+
+          if (!currentNote) {
+            currentNote = {
+              midi,
+              note: noteName,
+              freq: exactFreq,
+              startTime: now,
+              lastSeenTime: now
+            };
+          } else if (currentNote.midi === midi) {
+            currentNote.lastSeenTime = now;
+          } else {
+            commitCurrentNote(now);
+            currentNote = {
+              midi,
+              note: noteName,
+              freq: exactFreq,
+              startTime: now,
+              lastSeenTime: now
+            };
+          }
+        } else {
+          liveDetectEl.textContent = "—";
+          liveMetricEl.textContent = "0 Hz";
+
+          if (currentNote && now - currentNote.lastSeenTime >= SILENCE_GAP_SEC) {
+            commitCurrentNote(currentNote.lastSeenTime);
+          }
+        }
+      }
+
+      rafId = requestAnimationFrame(analysisLoop);
+    }
+
+    async function startRecording() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusText.textContent = "Microphone access is not supported in this browser.";
+        return;
+      }
+
+      const drums = isDrumInstrument(instrumentSelect.value);
+
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({
+          audio: drums
+            ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+            : true
+        });
+
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContextClass();
+
+        const source = audioCtx.createMediaStreamSource(micStream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = drums ? 1024 : 2048;
+        analyser.smoothingTimeConstant = drums ? 0.25 : 0.8;
+        source.connect(analyser);
+
+        isRecording = true;
+        currentNote = null;
+        prevRms = 0;
+        lastHitTime = -999;
+        sessionStartTime = audioCtx.currentTime;
+
+        recordBtn.textContent = "Stop Recording";
+        recordBtn.classList.remove("primary");
+        recordBtn.classList.add("recording");
+        previewBtn.disabled = true;
+        exportBtn.disabled = true;
+        statusText.textContent = drums
+          ? "Recording drums — beatbox kicks, snares, and hi-hats."
+          : "Recording melody — sing or hum clear notes.";
+
+        analysisLoop();
+      } catch (err) {
+        statusText.textContent = `Microphone error: ${err.message}`;
+      }
+    }
+
+    function stopRecording() {
+      isRecording = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      if (audioCtx) {
+        commitCurrentNote(audioCtx.currentTime);
+        audioCtx.close();
+        audioCtx = null;
+      }
+      if (micStream) {
+        micStream.getTracks().forEach((t) => t.stop());
+        micStream = null;
+      }
+
+      liveDetectEl.textContent = "—";
+      liveMetricEl.textContent = "0 Hz";
+      recordBtn.textContent = "Start Recording";
+      recordBtn.classList.remove("recording");
+      recordBtn.classList.add("primary");
+      statusText.textContent = "Stopped. Preview or export your track to MP3.";
+      refreshUI();
+    }
+
+    function makeNoise(length) {
+      const arr = new Float32Array(length);
+      let seed = 1337;
+      for (let i = 0; i < length; i++) {
+        seed = (seed * 16807) % 2147483647;
+        arr[i] = (seed / 2147483647) * 2 - 1;
+      }
+      return arr;
+    }
+
+    function renderDrumHit(buffer, startSample, type, electric, sampleRate) {
+      if (type === "KICK") {
+        const durSec = electric ? 0.26 : 0.17;
+        const len = Math.min(buffer.length - startSample, Math.floor(durSec * sampleRate));
+        let phase = 0;
+        for (let i = 0; i < len; i++) {
+          const t = i / sampleRate;
+          const norm = i / len;
+          const startFreq = electric ? 160 : 125;
+          const endFreq = electric ? 42 : 54;
+          const freq = endFreq + (startFreq - endFreq) * Math.exp(-t * (electric ? 20 : 28));
+          phase += (2 * Math.PI * freq) / sampleRate;
+          const env = Math.pow(1 - norm, electric ? 1.7 : 2.5) * 0.9;
+          buffer[startSample + i] += Math.sin(phase) * env;
+        }
+      } else if (type === "SNARE") {
+        const durSec = electric ? 0.19 : 0.14;
+        const len = Math.min(buffer.length - startSample, Math.floor(durSec * sampleRate));
+        const noise = makeNoise(len);
+        let phase = 0;
+        let lp = 0;
+        for (let i = 0; i < len; i++) {
+          const t = i / sampleRate;
+          const norm = i / len;
+          const bodyFreq = 185 - 55 * Math.min(1, t * 14);
+          phase += (2 * Math.PI * bodyFreq) / sampleRate;
+          const body = Math.sin(phase) * Math.pow(1 - norm, 3.0) * 0.45;
+          lp += 0.22 * (noise[i] - lp);
+          const hp = noise[i] - lp;
+          const snap = hp * Math.pow(1 - norm, electric ? 1.6 : 2.3) * 0.65;
+          buffer[startSample + i] += body + snap;
+        }
+      } else {
+        const durSec = electric ? 0.08 : 0.055;
+        const len = Math.min(buffer.length - startSample, Math.floor(durSec * sampleRate));
+        const noise = makeNoise(len);
+        let lp = 0;
+        for (let i = 0; i < len; i++) {
+          const norm = i / len;
+          lp += 0.12 * (noise[i] - lp);
+          const hp = noise[i] - lp;
+          const env = Math.pow(1 - norm, 3.0) * (electric ? 0.44 : 0.3);
+          buffer[startSample + i] += hp * env;
+        }
+      }
+    }
+
+    function renderMelodicNote(buffer, startSample, durationSec, freq, instrument, sampleRate) {
+      const len = Math.min(buffer.length - startSample, Math.max(1, Math.floor(durationSec * sampleRate)));
+      let p1 = 0, p2 = 0, p3 = 0, p4 = 0;
+      let lp = 0;
+
+      for (let i = 0; i < len; i++) {
+        const t = i / sampleRate;
+        const norm = i / len;
+        let sample = 0;
+
+        if (instrument === "acoustic_piano") {
+          // Warm harmonic piano-like decay
+          p1 += (2 * Math.PI * freq) / sampleRate;
+          p2 += (2 * Math.PI * freq * 2) / sampleRate;
+          p3 += (2 * Math.PI * freq * 3) / sampleRate;
+          const h1 = Math.sin(p1) * Math.exp(-t * 2.4);
+          const h2 = Math.sin(p2) * 0.45 * Math.exp(-t * 4.2);
+          const h3 = Math.sin(p3) * 0.18 * Math.exp(-t * 6.5);
+          sample = (h1 + h2 + h3) * 0.55;
+        } else if (instrument === "electric_piano") {
+          // Rhodes-inspired bell/tine overtone + smooth body
+          p1 += (2 * Math.PI * freq) / sampleRate;
+          p2 += (2 * Math.PI * freq * 2) / sampleRate;
+          p3 += (2 * Math.PI * freq * 7) / sampleRate; // subtle electric tine
+          const tine = Math.sin(p3) * 0.22 * Math.exp(-t * 14);
+          sample = (Math.sin(p1) * 0.7 + Math.sin(p2) * 0.25 + tine) * Math.exp(-t * 1.8) * 0.6;
+        } else if (instrument === "acoustic_guitar") {
+          // Plucked string with fast initial attack and warm overtones
+          p1 += (2 * Math.PI * freq) / sampleRate;
+          p2 += (2 * Math.PI * freq * 2) / sampleRate;
+          p3 += (2 * Math.PI * freq * 3) / sampleRate;
+          const pluck =
+            Math.sin(p1) * Math.exp(-t * 3.5) +
+            0.5 * Math.sin(p2) * Math.exp(-t * 5.8) +
+            0.25 * Math.sin(p3) * Math.exp(-t * 8.5);
+          lp += 0.35 * (pluck - lp);
+          sample = lp * 0.65;
+        } else if (instrument === "electric_guitar") {
+          // Saw/tri-rich tone with slight overdrive saturation
+          p1 += (2 * Math.PI * freq) / sampleRate;
+          p2 += (2 * Math.PI * freq * 2) / sampleRate;
+          const tri = (2 / Math.PI) * Math.asin(Math.sin(p1));
+          const saw = 2 * ((((p2 / (2 * Math.PI)) % 1) + 1) % 1) - 1;
+          const raw = (tri * 0.65 + saw * 0.45) * Math.exp(-t * 2.2);
+          sample = Math.tanh(raw * 1.8) * 0.5;
+        } else if (instrument === "church_organ") {
+          // Pipe/drawbar organ: 8' (fundamental), 4' (octave), 2' (two octaves), 2-2/3' (twelfth)
+          p1 += (2 * Math.PI * freq) / sampleRate;
+          p2 += (2 * Math.PI * freq * 2) / sampleRate;
+          p3 += (2 * Math.PI * freq * 3) / sampleRate;
+          p4 += (2 * Math.PI * freq * 4) / sampleRate;
+          sample = (
+            Math.sin(p1) * 0.55 +
+            Math.sin(p2) * 0.35 +
+            Math.sin(p3) * 0.16 +
+            Math.sin(p4) * 0.22
+          ) * 0.42;
+        }
+
+        // Smooth attack and release to avoid clicks
+        const fade = Math.min(Math.floor(0.015 * sampleRate), Math.floor(len / 4));
+        let env = 1;
+        if (fade > 0) {
+          if (i < fade) env = i / fade;
+          else if (i > len - fade) env = (len - i) / fade;
+        }
+        if (norm > 1) env = 0;
+
+        buffer[startSample + i] += sample * env;
+      }
+    }
+
+    // Renders all captured events using the currently selected instrument
+    function synthesizeTrack(sampleRate = 44100) {
+      const targetInst = instrumentSelect.value;
+      const targetIsDrums = isDrumInstrument(targetInst);
+
+      let maxEndSec = 0.5;
+      for (const ev of capturedEvents) {
+        const endSec = ev.kind === "note" ? ev.timeSec + ev.durationSec : ev.timeSec + 0.3;
+        if (endSec > maxEndSec) maxEndSec = endSec;
+      }
+
+      const totalSamples = Math.ceil((maxEndSec + 0.2) * sampleRate);
+      const samples = new Float32Array(totalSamples);
+
+      // If user captured melodic notes and picked drums (or vice versa), map gracefully
+      for (const ev of capturedEvents) {
+        const startSample = Math.max(0, Math.floor(ev.timeSec * sampleRate));
+        if (targetIsDrums) {
+          if (ev.kind === "drum") {
+            renderDrumHit(samples, startSample, ev.type, targetInst === "electric_drums", sampleRate);
+          } else {
+            // Map low notes to kick, high notes to hi-hat, mid to snare
+            const mappedType = ev.midi < 55 ? "KICK" : ev.midi > 72 ? "HIHAT" : "SNARE";
+            renderDrumHit(samples, startSample, mappedType, targetInst === "electric_drums", sampleRate);
+          }
+        } else {
+          if (ev.kind === "note") {
+            renderMelodicNote(samples, startSample, ev.durationSec, ev.freq, targetInst, sampleRate);
+          } else {
+            // Map drum hits to short percussive notes so nothing is lost
+            const fallbackFreq = ev.type === "KICK" ? 98 : ev.type === "SNARE" ? 196 : 587.33;
+            renderMelodicNote(samples, startSample, 0.14, fallbackFreq, targetInst, sampleRate);
+          }
+        }
+      }
+
+      for (let i = 0; i < samples.length; i++) {
+        samples[i] = Math.tanh(samples[i] * 1.15);
+      }
+
+      return samples;
+    }
+
+    function floatTo16BitPCM(float32Array) {
+      const pcm = new Int16Array(float32Array.length);
+      for (let i = 0; i < float32Array.length; i++) {
+        const s = Math.max(-1, Math.min(1, float32Array[i]));
+        pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      }
+      return pcm;
+    }
+
+    previewBtn.addEventListener("click", () => {
+      if (!capturedEvents.length) return;
+      const sampleRate = 44100;
+      const samples = synthesizeTrack(sampleRate);
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioContextClass({ sampleRate });
+      const buffer = ctx.createBuffer(1, samples.length, sampleRate);
+      buffer.copyToChannel(samples, 0);
+
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(ctx.destination);
+      src.onended = () => ctx.close();
+      src.start();
+      statusText.textContent = `Playing back as ${instrumentSelect.options[instrumentSelect.selectedIndex].text}...`;
+    });
+
+    exportBtn.addEventListener("click", () => {
+      if (!capturedEvents.length) return;
+      if (!window.lamejs || !window.lamejs.Mp3Encoder) {
+        statusText.textContent = "MP3 encoder failed to load. Check your internet connection for the CDN script.";
+        return;
+      }
+
+      const sampleRate = 44100;
+      const samples = synthesizeTrack(sampleRate);
+      const pcm16 = floatTo16BitPCM(samples);
+
+      const encoder = new lamejs.Mp3Encoder(1, sampleRate, 128);
+      const mp3Chunks = [];
+      const blockSize = 1152;
+
+      for (let i = 0; i < pcm16.length; i += blockSize) {
+        const chunk = pcm16.subarray(i, i + blockSize);
+        const encoded = encoder.encodeBuffer(chunk);
+        if (encoded.length > 0) {
+          mp3Chunks.push(new Uint8Array(encoded));
+        }
+      }
+
+      const flushed = encoder.flush();
+      if (flushed.length > 0) {
+        mp3Chunks.push(new Uint8Array(flushed));
+      }
+
+      const blob = new Blob(mp3Chunks, { type: "audio/mpeg" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const instSlug = instrumentSelect.value.replace("_", "-");
+      link.href = url;
+      link.download = `${instSlug}-track-${dateStr}.mp3`;
+      link.click();
+      URL.revokeObjectURL(url);
+
+      statusText.textContent = `Exported ${capturedEvents.length} events to ${instSlug}-track-${dateStr}.mp3.`;
+    });
+
+    clearBtn.addEventListener("click", () => {
+      capturedEvents = [];
+      currentNote = null;
+      refreshUI();
+      statusText.textContent = "Cleared captured events.";
+    });
+
+    recordBtn.addEventListener("click", () => {
+      if (isRecording) {
+        stopRecording();
+      } else {
+        startRecording();
+      }
+    });
+
+    updateModeUI();
+    refreshUI();
+  </script>
+</body>
+</html>
