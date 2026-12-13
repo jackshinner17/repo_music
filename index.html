@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Voice to Multi-Instrument MP3</title>
-  <!-- MP3 encoder (lamejs) -->
-<script src="./lame.min.js"></script>
+  <title>Voice to Multi-Instrument MP3 (Fast Detection)</title>
+  <!-- MP3 encoder (lamejs) — update src if using a local file, e.g. ./lame.min.js -->
+  <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
   <style>
     :root {
       --bg: #0f172a;
@@ -216,7 +216,7 @@
     ></textarea>
 
     <div class="hint">
-      Tip: You can switch instruments between takes to re-voice your track before exporting to MP3. Requires HTTPS or localhost and mic access.
+      Tip: Fast detection is tuned for quick note/beat response. Requires HTTPS or localhost and mic access.
     </div>
   </main>
 
@@ -248,10 +248,10 @@
     // Drum:    { kind: "drum", timeSec, type: "KICK"|"SNARE"|"HIHAT", centroidHz, instrument }
     let capturedEvents = [];
 
-    // Melodic state
+    // Fast melodic timing thresholds
     let currentNote = null;
-    const MIN_NOTE_SEC = 0.14;
-    const SILENCE_GAP_SEC = 0.16;
+    const MIN_NOTE_SEC = 0.055;
+    const SILENCE_GAP_SEC = 0.065;
 
     // Drum state
     let prevRms = 0;
@@ -297,7 +297,7 @@
       return Math.sqrt(sumSq / buffer.length);
     }
 
-    // Autocorrelation pitch detector for singing/humming
+    // Fast autocorrelation pitch detector capped at ~65 Hz max lag
     function autoCorrelate(buffer, sampleRate) {
       const rms = computeRms(buffer);
       if (rms < 0.015) return -1;
@@ -318,19 +318,22 @@
       const size = trimmed.length;
       if (size < 2) return -1;
 
-      const corr = new Array(size).fill(0);
-      for (let lag = 0; lag < size; lag++) {
+      const maxLag = Math.min(size, Math.ceil(sampleRate / 65));
+      const corr = new Float32Array(maxLag);
+      for (let lag = 0; lag < maxLag; lag++) {
+        let sum = 0;
         for (let i = 0; i < size - lag; i++) {
-          corr[lag] += trimmed[i] * trimmed[i + lag];
+          sum += trimmed[i] * trimmed[i + lag];
         }
+        corr[lag] = sum;
       }
 
       let dip = 0;
-      while (dip < size - 1 && corr[dip] > corr[dip + 1]) dip++;
+      while (dip < maxLag - 1 && corr[dip] > corr[dip + 1]) dip++;
 
       let maxVal = -1;
       let bestLag = -1;
-      for (let lag = dip; lag < size; lag++) {
+      for (let lag = dip; lag < maxLag; lag++) {
         if (corr[lag] > maxVal) {
           maxVal = corr[lag];
           bestLag = lag;
@@ -340,7 +343,7 @@
       if (bestLag <= 0) return -1;
 
       let shift = 0;
-      if (bestLag > 0 && bestLag < size - 1) {
+      if (bestLag > 0 && bestLag < maxLag - 1) {
         const left = corr[bestLag - 1];
         const center = corr[bestLag];
         const right = corr[bestLag + 1];
@@ -435,9 +438,9 @@
         analyser.getByteFrequencyData(freqBuf);
 
         const rms = computeRms(timeBuf);
-        const minRms = 0.055;
-        const onsetDelta = 0.036;
-        const cooldownSec = 0.085;
+        const minRms = 0.045;
+        const onsetDelta = 0.025;
+        const cooldownSec = 0.045;
 
         if (rms > minRms && (rms - prevRms) > onsetDelta && (now - lastHitTime) >= cooldownSec) {
           const { type, centroidHz } = classifyDrumHit(freqBuf, audioCtx.sampleRate, analyser.fftSize);
@@ -456,7 +459,7 @@
           liveDetectEl.textContent = "—";
           liveMetricEl.textContent = "0 Hz";
         }
-        prevRms = rms * 0.65 + prevRms * 0.35;
+        prevRms = rms * 0.85 + prevRms * 0.15;
       } else {
         const timeBuf = new Float32Array(analyser.fftSize);
         analyser.getFloatTimeDomainData(timeBuf);
@@ -523,8 +526,8 @@
 
         const source = audioCtx.createMediaStreamSource(micStream);
         analyser = audioCtx.createAnalyser();
-        analyser.fftSize = drums ? 1024 : 2048;
-        analyser.smoothingTimeConstant = drums ? 0.25 : 0.8;
+        analyser.fftSize = drums ? 512 : 1024;
+        analyser.smoothingTimeConstant = drums ? 0.1 : 0.35;
         source.connect(analyser);
 
         isRecording = true;
@@ -539,8 +542,8 @@
         previewBtn.disabled = true;
         exportBtn.disabled = true;
         statusText.textContent = drums
-          ? "Recording drums — beatbox kicks, snares, and hi-hats."
-          : "Recording melody — sing or hum clear notes.";
+          ? "Recording drums (fast mode) — beatbox kicks, snares, and hi-hats."
+          : "Recording melody (fast mode) — sing or hum clear notes.";
 
         analysisLoop();
       } catch (err) {
@@ -638,7 +641,6 @@
         let sample = 0;
 
         if (instrument === "acoustic_piano") {
-          // Warm harmonic piano-like decay
           p1 += (2 * Math.PI * freq) / sampleRate;
           p2 += (2 * Math.PI * freq * 2) / sampleRate;
           p3 += (2 * Math.PI * freq * 3) / sampleRate;
@@ -647,14 +649,12 @@
           const h3 = Math.sin(p3) * 0.18 * Math.exp(-t * 6.5);
           sample = (h1 + h2 + h3) * 0.55;
         } else if (instrument === "electric_piano") {
-          // Rhodes-inspired bell/tine overtone + smooth body
           p1 += (2 * Math.PI * freq) / sampleRate;
           p2 += (2 * Math.PI * freq * 2) / sampleRate;
-          p3 += (2 * Math.PI * freq * 7) / sampleRate; // subtle electric tine
+          p3 += (2 * Math.PI * freq * 7) / sampleRate;
           const tine = Math.sin(p3) * 0.22 * Math.exp(-t * 14);
           sample = (Math.sin(p1) * 0.7 + Math.sin(p2) * 0.25 + tine) * Math.exp(-t * 1.8) * 0.6;
         } else if (instrument === "acoustic_guitar") {
-          // Plucked string with fast initial attack and warm overtones
           p1 += (2 * Math.PI * freq) / sampleRate;
           p2 += (2 * Math.PI * freq * 2) / sampleRate;
           p3 += (2 * Math.PI * freq * 3) / sampleRate;
@@ -665,7 +665,6 @@
           lp += 0.35 * (pluck - lp);
           sample = lp * 0.65;
         } else if (instrument === "electric_guitar") {
-          // Saw/tri-rich tone with slight overdrive saturation
           p1 += (2 * Math.PI * freq) / sampleRate;
           p2 += (2 * Math.PI * freq * 2) / sampleRate;
           const tri = (2 / Math.PI) * Math.asin(Math.sin(p1));
@@ -673,7 +672,6 @@
           const raw = (tri * 0.65 + saw * 0.45) * Math.exp(-t * 2.2);
           sample = Math.tanh(raw * 1.8) * 0.5;
         } else if (instrument === "church_organ") {
-          // Pipe/drawbar organ: 8' (fundamental), 4' (octave), 2' (two octaves), 2-2/3' (twelfth)
           p1 += (2 * Math.PI * freq) / sampleRate;
           p2 += (2 * Math.PI * freq * 2) / sampleRate;
           p3 += (2 * Math.PI * freq * 3) / sampleRate;
@@ -686,7 +684,6 @@
           ) * 0.42;
         }
 
-        // Smooth attack and release to avoid clicks
         const fade = Math.min(Math.floor(0.015 * sampleRate), Math.floor(len / 4));
         let env = 1;
         if (fade > 0) {
@@ -699,7 +696,6 @@
       }
     }
 
-    // Renders all captured events using the currently selected instrument
     function synthesizeTrack(sampleRate = 44100) {
       const targetInst = instrumentSelect.value;
       const targetIsDrums = isDrumInstrument(targetInst);
@@ -713,14 +709,12 @@
       const totalSamples = Math.ceil((maxEndSec + 0.2) * sampleRate);
       const samples = new Float32Array(totalSamples);
 
-      // If user captured melodic notes and picked drums (or vice versa), map gracefully
       for (const ev of capturedEvents) {
         const startSample = Math.max(0, Math.floor(ev.timeSec * sampleRate));
         if (targetIsDrums) {
           if (ev.kind === "drum") {
             renderDrumHit(samples, startSample, ev.type, targetInst === "electric_drums", sampleRate);
           } else {
-            // Map low notes to kick, high notes to hi-hat, mid to snare
             const mappedType = ev.midi < 55 ? "KICK" : ev.midi > 72 ? "HIHAT" : "SNARE";
             renderDrumHit(samples, startSample, mappedType, targetInst === "electric_drums", sampleRate);
           }
@@ -728,7 +722,6 @@
           if (ev.kind === "note") {
             renderMelodicNote(samples, startSample, ev.durationSec, ev.freq, targetInst, sampleRate);
           } else {
-            // Map drum hits to short percussive notes so nothing is lost
             const fallbackFreq = ev.type === "KICK" ? 98 : ev.type === "SNARE" ? 196 : 587.33;
             renderMelodicNote(samples, startSample, 0.14, fallbackFreq, targetInst, sampleRate);
           }
@@ -771,7 +764,7 @@
     exportBtn.addEventListener("click", () => {
       if (!capturedEvents.length) return;
       if (!window.lamejs || !window.lamejs.Mp3Encoder) {
-        statusText.textContent = "MP3 encoder failed to load. Check your internet connection for the CDN script.";
+        statusText.textContent = "MP3 encoder failed to load. Check your lame.min.js path or network connection.";
         return;
       }
 
