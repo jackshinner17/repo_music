@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voice Recorder</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-hover: #273549;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #ef4444;
+      --accent-hover: #dc2626;
+      --secondary: #334155;
+      --border: #334155;
+      --ok: #22c55e;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 2rem 1rem;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 640px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+    }
+
+    .status {
+      font-size: 0.875rem;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+
+    .dot.recording {
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+      animation: pulse 1.2s infinite;
+    }
+
+    .dot.paused {
+      background: #f59e0b;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    .recorder-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    .timer {
+      font-variant-numeric: tabular-nums;
+      font-size: 2.5rem;
+      font-weight: 700;
+      text-align: center;
+      letter-spacing: 0.04em;
+    }
+
+    .meter-wrap {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      height: 14px;
+      overflow: hidden;
+    }
+
+    .meter-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--ok), #eab308, var(--accent));
+      transition: width 60ms linear;
+    }
+
+    .controls {
+      display: flex;
+      justify-content: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    button {
+      font: inherit;
+      font-weight: 600;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      padding: 0.65rem 1.15rem;
+      cursor: pointer;
+      color: var(--text);
+      background: var(--secondary);
+      transition: background 150ms ease, opacity 150ms ease;
+    }
+
+    button:hover:not(:disabled) {
+      background: var(--panel-hover);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-record {
+      background: var(--accent);
+    }
+
+    .btn-record:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .btn-danger {
+      background: transparent;
+      border-color: var(--border);
+      color: #fca5a5;
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.14);
+    }
+
+    .error {
+      color: #fca5a5;
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      border-radius: 8px;
+      padding: 0.75rem 1rem;
+      font-size: 0.9rem;
+      display: none;
+    }
+
+    .recordings-section h2 {
+      font-size: 1.05rem;
+      margin-bottom: 0.75rem;
+      color: var(--muted);
+    }
+
+    .recordings-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .empty {
+      color: var(--muted);
+      font-size: 0.92rem;
+      text-align: center;
+      padding: 1.5rem;
+      background: var(--panel);
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+    }
+
+    .recording-item {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.9rem 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+    }
+
+    .item-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .item-title {
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+
+    .item-meta {
+      font-size: 0.8rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    audio {
+      width: 100%;
+      height: 36px;
+    }
+
+    .item-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.5rem;
+    }
+
+    .btn-sm {
+      padding: 0.4rem 0.75rem;
+      font-size: 0.82rem;
+      border-radius: 8px;
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <h1>Voice Recorder</h1>
+      <div class="status" aria-live="polite">
+        <span id="statusDot" class="dot"></span>
+        <span id="statusText">Ready</span>
+      </div>
+    </header>
+
+    <section class="recorder-card">
+      <div id="timer" class="timer">00:00</div>
+
+      <div class="meter-wrap" aria-hidden="true">
+        <div id="meterBar" class="meter-bar"></div>
+      </div>
+
+      <div id="errorBox" class="error" role="alert"></div>
+
+      <div class="controls">
+        <button id="recordBtn" class="btn-record">Record</button>
+        <button id="pauseBtn" disabled>Pause</button>
+        <button id="stopBtn" disabled>Stop</button>
+      </div>
+    </section>
+
+    <section class="recordings-section">
+      <h2>Recordings</h2>
+      <div id="recordingsList" class="recordings-list">
+        <div id="emptyState" class="empty">No recordings yet. Press Record to start.</div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const recordBtn = document.getElementById("recordBtn");
+    const pauseBtn = document.getElementById("pauseBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const timerEl = document.getElementById("timer");
+    const meterBar = document.getElementById("meterBar");
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
+    const errorBox = document.getElementById("errorBox");
+    const recordingsList = document.getElementById("recordingsList");
+    const emptyState = document.getElementById("emptyState");
+
+    let mediaRecorder = null;
+    let stream = null;
+    let chunks = [];
+    let audioContext = null;
+    let analyser = null;
+    let meterRafId = null;
+
+    let elapsedSeconds = 0;
+    let timerInterval = null;
+    let recordingCount = 0;
+
+    function showError(message) {
+      errorBox.textContent = message;
+      errorBox.style.display = "block";
+    }
+
+    function clearError() {
+      errorBox.textContent = "";
+      errorBox.style.display = "none";
+    }
+
+    function formatDuration(totalSec) {
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
+      return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    }
+
+    function setStatus(state, label) {
+      statusDot.className = "dot";
+      if (state) statusDot.classList.add(state);
+      statusText.textContent = label;
+    }
+
+    function startTimer() {
+      stopTimer();
+      timerInterval = setInterval(() => {
+        elapsedSeconds += 1;
+        timerEl.textContent = formatDuration(elapsedSeconds);
+      }, 1000);
+    }
+
+    function stopTimer() {
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+    }
+
+    function startMeter(mediaStream) {
+      stopMeter();
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+
+      audioContext = new AudioCtx();
+      const source = audioContext.createMediaStreamSource(mediaStream);
+      analyser = audioContext.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+
+      const dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+      function tick() {
+        if (!analyser || mediaRecorder?.state !== "recording") {
+          meterBar.style.width = "0%";
+          meterRafId = requestAnimationFrame(tick);
+          return;
+        }
+        analyser.getByteFrequencyData(dataArray);
+        let sum = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+          sum += dataArray[i];
+        }
+        const avg = sum / dataArray.length;
+        const pct = Math.min(100, Math.round((avg / 128) * 100));
+        meterBar.style.width = `${pct}%`;
+        meterRafId = requestAnimationFrame(tick);
+      }
+
+      tick();
+    }
+
+    function stopMeter() {
+      if (meterRafId) {
+        cancelAnimationFrame(meterRafId);
+        meterRafId = null;
+      }
+      if (audioContext) {
+        audioContext.close().catch(() => {});
+        audioContext = null;
+      }
+      analyser = null;
+      meterBar.style.width = "0%";
+    }
+
+    function pickMimeType() {
+      const candidates = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/ogg;codecs=opus",
+        "audio/mp4"
+      ];
+      return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || "";
+    }
+
+    function addRecordingItem(blob, durationSec) {
+      if (emptyState && emptyState.parentNode) {
+        emptyState.remove();
+      }
+
+      recordingCount += 1;
+      const url = URL.createObjectURL(blob);
+      const ext = blob.type.includes("ogg")
+        ? "ogg"
+        : blob.type.includes("mp4")
+        ? "m4a"
+        : "webm";
+      const timestamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const filename = `recording-${recordingCount}.${ext}`;
+
+      const item = document.createElement("div");
+      item.className = "recording-item";
+
+      const top = document.createElement("div");
+      top.className = "item-top";
+
+      const title = document.createElement("span");
+      title.className = "item-title";
+      title.textContent = `Recording #${recordingCount}`;
+
+      const meta = document.createElement("span");
+      meta.className = "item-meta";
+      const sizeKb = Math.max(1, Math.round(blob.size / 1024));
+      meta.textContent = `${formatDuration(durationSec)} · ${sizeKb} KB · ${timestamp}`;
+
+      top.append(title, meta);
+
+      const audio = document.createElement("audio");
+      audio.controls = true;
+      audio.src = url;
+
+      const actions = document.createElement("div");
+      actions.className = "item-actions";
+
+      const downloadBtn = document.createElement("button");
+      downloadBtn.className = "btn-sm";
+      downloadBtn.textContent = "Download";
+      downloadBtn.addEventListener("click", () => {
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        a.click();
+      });
+
+      const deleteBtn = document.createElement("button");
+      deleteBtn.className = "btn-sm btn-danger";
+      deleteBtn.textContent = "Delete";
+      deleteBtn.addEventListener("click", () => {
+        URL.revokeObjectURL(url);
+        item.remove();
+        if (!recordingsList.children.length) {
+          recordingsList.appendChild(emptyState);
+        }
+      });
+
+      actions.append(downloadBtn, deleteBtn);
+      item.append(top, audio, actions);
+      recordingsList.prepend(item);
+    }
+
+    function cleanupStream() {
+      if (stream) {
+        stream.getTracks().forEach((track) => track.stop());
+        stream = null;
+      }
+    }
+
+    recordBtn.addEventListener("click", async () => {
+      clearError();
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showError("Microphone recording is not supported in this browser or context (use HTTPS or localhost).");
+        return;
+      }
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        chunks = [];
+        elapsedSeconds = 0;
+        timerEl.textContent = "00:00";
+
+        const mimeType = pickMimeType();
+        mediaRecorder = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream);
+
+        mediaRecorder.addEventListener("dataavailable", (event) => {
+          if (event.data && event.data.size > 0) {
+            chunks.push(event.data);
+          }
+        });
+
+        mediaRecorder.addEventListener("stop", () => {
+          const finalDuration = elapsedSeconds;
+          stopTimer();
+          stopMeter();
+          cleanupStream();
+
+          const type = mediaRecorder.mimeType || "audio/webm";
+          const blob = new Blob(chunks, { type });
+          if (blob.size > 0) {
+            addRecordingItem(blob, finalDuration);
+          }
+
+          recordBtn.disabled = false;
+          pauseBtn.disabled = true;
+          pauseBtn.textContent = "Pause";
+          stopBtn.disabled = true;
+          setStatus("", "Ready");
+        });
+
+        mediaRecorder.start(250);
+        startTimer();
+        startMeter(stream);
+
+        recordBtn.disabled = true;
+        pauseBtn.disabled = false;
+        pauseBtn.textContent = "Pause";
+        stopBtn.disabled = false;
+        setStatus("recording", "Recording");
+      } catch (err) {
+        cleanupStream();
+        stopMeter();
+        if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
+          showError("Microphone permission was denied. Please allow microphone access in your browser settings.");
+        } else {
+          showError(`Could not start recording: ${err.message || err.name}`);
+        }
+      }
+    });
+
+    pauseBtn.addEventListener("click", () => {
+      if (!mediaRecorder) return;
+
+      if (mediaRecorder.state === "recording") {
+        mediaRecorder.pause();
+        stopTimer();
+        pauseBtn.textContent = "Resume";
+        setStatus("paused", "Paused");
+      } else if (mediaRecorder.state === "paused") {
+        mediaRecorder.resume();
+        startTimer();
+        pauseBtn.textContent = "Pause";
+        setStatus("recording", "Recording");
+      }
+    });
+
+    stopBtn.addEventListener("click", () => {
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+      }
+    });
+  </script>
+</body>
+</html>
