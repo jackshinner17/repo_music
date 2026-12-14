@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voice to Notes Exporter</title>
+  <!-- Optional local encoder script (e.g., lamejs renamed to local.min.js in the same folder) -->
+  <script src="./local.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --danger: #ef4444;
+      --success: #22c55e;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 2rem 1rem;
+    }
+    .container {
+      max-width: 780px;
+      margin: 0 auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem;
+    }
+    h1 {
+      margin: 0 0 0.25rem;
+      font-size: 1.5rem;
+    }
+    .subtitle {
+      margin: 0 0 1.25rem;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 0.65rem 1.1rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    #recordBtn { background: var(--danger); color: #fff; }
+    #stopBtn { background: #475569; color: #fff; }
+    #processBtn { background: var(--accent); color: #0f172a; }
+    #exportTxtBtn { background: var(--success); color: #052e16; }
+    #exportMp3Btn { background: #eab308; color: #1c1917; }
+    .status {
+      font-size: 0.88rem;
+      color: var(--muted);
+      margin-bottom: 1rem;
+    }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 0.35rem;
+    }
+    textarea {
+      width: 100%;
+      min-height: 130px;
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem;
+      font-size: 0.95rem;
+      line-height: 1.5;
+      margin-bottom: 1rem;
+      resize: vertical;
+    }
+    .format-row {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    select {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.35rem 0.6rem;
+    }
+    audio {
+      width: 100%;
+      margin-top: 0.5rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Voice to Notes</h1>
+    <p class="subtitle">Record your voice, click <strong>Process</strong> to format notes, then export as <code>.txt</code> or audio/MP3.</p>
+
+    <div class="controls">
+      <button id="recordBtn">Record</button>
+      <button id="stopBtn" disabled>Stop</button>
+      <button id="processBtn" disabled>Process</button>
+      <button id="exportTxtBtn" disabled>Export .txt</button>
+      <button id="exportMp3Btn" disabled>Export MP3</button>
+    </div>
+
+    <div class="format-row">
+      <label for="noteStyle" style="margin:0;">Note format:</label>
+      <select id="noteStyle">
+        <option value="bullets">Bullet Points</option>
+        <option value="clean">Cleaned Paragraph</option>
+      </select>
+      <span id="encoderStatus">Checking local.min.js...</span>
+    </div>
+
+    <div class="status" id="status">Status: Idle</div>
+
+    <label for="rawTranscript">Raw Speech Transcript</label>
+    <textarea id="rawTranscript" placeholder="Your spoken words will appear here..."></textarea>
+
+    <label for="processedNotes">Processed Notes (Editable)</label>
+    <textarea id="processedNotes" placeholder="Click 'Process' to turn your speech into structured notes..."></textarea>
+
+    <label>Recorded Audio Preview</label>
+    <audio id="audioPlayback" controls></audio>
+  </div>
+
+  <script>
+    const recordBtn = document.getElementById("recordBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const processBtn = document.getElementById("processBtn");
+    const exportTxtBtn = document.getElementById("exportTxtBtn");
+    const exportMp3Btn = document.getElementById("exportMp3Btn");
+    const statusEl = document.getElementById("status");
+    const encoderStatusEl = document.getElementById("encoderStatus");
+    const rawTranscriptEl = document.getElementById("rawTranscript");
+    const processedNotesEl = document.getElementById("processedNotes");
+    const audioPlayback = document.getElementById("audioPlayback");
+    const noteStyleEl = document.getElementById("noteStyle");
+
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let audioBlob = null;
+    let recognition = null;
+    let finalTranscript = "";
+
+    // Check if local.min.js exposed an MP3 encoder (such as lamejs)
+    const hasLameJs = typeof window.lamejs !== "undefined" && typeof window.lamejs.Mp3Encoder === "function";
+    const hasCustomEncoder = typeof window.encodeAudioToMp3 === "function";
+
+    if (hasLameJs || hasCustomEncoder) {
+      encoderStatusEl.textContent = "local.min.js MP3 encoder detected";
+      encoderStatusEl.style.color = "#22c55e";
+    } else {
+      encoderStatusEl.textContent = "No local.min.js MP3 encoder found (will export recorded audio)";
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    function setStatus(msg) {
+      statusEl.textContent = "Status: " + msg;
+    }
+
+    recordBtn.addEventListener("click", async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = [];
+        finalTranscript = rawTranscriptEl.value ? rawTranscriptEl.value.trim() + " " : "";
+
+        mediaRecorder = new MediaRecorder(stream);
+        mediaRecorder.ondataavailable = (event) => {
+          if (event.data.size > 0) audioChunks.push(event.data);
+        };
+        mediaRecorder.onstop = () => {
+          audioBlob = new Blob(audioChunks, { type: mediaRecorder.mimeType || "audio/webm" });
+          audioPlayback.src = URL.createObjectURL(audioBlob);
+          stream.getTracks().forEach((track) => track.stop());
+          processBtn.disabled = false;
+          exportMp3Btn.disabled = false;
+        };
+        mediaRecorder.start();
+
+        if (SpeechRecognition) {
+          recognition = new SpeechRecognition();
+          recognition.continuous = true;
+          recognition.interimResults = true;
+          recognition.lang = navigator.language || "en-US";
+
+          recognition.onresult = (event) => {
+            let interim = "";
+            for (let i = event.resultIndex; i < event.results.length; i++) {
+              const text = event.results[i][0].transcript;
+              if (event.results[i].isFinal) {
+                finalTranscript += text.trim() + ". ";
+              } else {
+                interim += text;
+              }
+            }
+            rawTranscriptEl.value = (finalTranscript + interim).trim();
+            if (rawTranscriptEl.value.trim().length > 0) {
+              processBtn.disabled = false;
+            }
+          };
+
+          recognition.onerror = (e) => {
+            console.warn("Speech recognition error:", e.error);
+          };
+
+          recognition.start();
+        } else {
+          setStatus("Recording audio (SpeechRecognition not supported in this browser; type or paste transcript)");
+        }
+
+        recordBtn.disabled = true;
+        stopBtn.disabled = false;
+        if (SpeechRecognition) setStatus("Recording voice...");
+      } catch (err) {
+        setStatus("Microphone access denied or unavailable: " + err.message);
+      }
+    });
+
+    stopBtn.addEventListener("click", () => {
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+      }
+      if (recognition) {
+        recognition.stop();
+      }
+      recordBtn.disabled = false;
+      stopBtn.disabled = true;
+      setStatus("Recording stopped. Click Process to generate notes.");
+    });
+
+    processBtn.addEventListener("click", () => {
+      const sourceText = rawTranscriptEl.value.trim();
+      if (!sourceText) {
+        setStatus("Nothing to process—record speech or enter text first.");
+        return;
+      }
+
+      // Normalize spacing and split into sentences/clauses
+      const normalized = sourceText
+        .replace(/\s+/g, " ")
+        .replace(/\s+([.,!?;:])/g, "$1")
+        .trim();
+
+      const segments = normalized
+        .split(/(?<=[.!?])\s+|\s+(?:and then|next|also|finally)\s+/i)
+        .map((s) => s.replace(/[.!?]+$/, "").trim())
+        .filter(Boolean);
+
+      let notes = "";
+      if (noteStyleEl.value === "bullets") {
+        notes = segments.map((line) => `- ${line.charAt(0).toUpperCase()}${line.slice(1)}`).join("\n");
+      } else {
+        notes = segments.map((line) => `${line.charAt(0).toUpperCase()}${line.slice(1)}.`).join(" ");
+      }
+
+      processedNotesEl.value = notes;
+      exportTxtBtn.disabled = false;
+      setStatus("Processed into notes.");
+    });
+
+    exportTxtBtn.addEventListener("click", () => {
+      const content = processedNotesEl.value.trim() || rawTranscriptEl.value.trim();
+      if (!content) return;
+
+      const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `voice-notes-${new Date().toISOString().slice(0, 10)}.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatus("Exported .txt file.");
+    });
+
+    exportMp3Btn.addEventListener("click", async () => {
+      if (!audioBlob) return;
+
+      try {
+        // Hook 1: Custom global function defined in local.min.js -> encodeAudioToMp3(audioBlob)
+        if (typeof window.encodeAudioToMp3 === "function") {
+          setStatus("Encoding MP3 via local.min.js...");
+          const mp3Blob = await window.encodeAudioToMp3(audioBlob);
+          downloadBlob(mp3Blob, "voice-recording.mp3");
+          setStatus("Exported .mp3 file.");
+          return;
+        }
+
+        // Hook 2: lamejs library loaded via local.min.js
+        if (typeof window.lamejs !== "undefined" && typeof window.lamejs.Mp3Encoder === "function") {
+          setStatus("Encoding MP3 via lamejs...");
+          const mp3Blob = await encodeWithLameJs(audioBlob);
+          downloadBlob(mp3Blob, "voice-recording.mp3");
+          setStatus("Exported .mp3 file.");
+          return;
+        }
+
+        // Fallback when no MP3 encoder is present in local.min.js
+        const ext = audioBlob.type.includes("wav") ? "wav" : "webm";
+        downloadBlob(audioBlob, `voice-recording.${ext}`);
+        setStatus(`Exported .${ext} audio (add lamejs or encodeAudioToMp3 in local.min.js for .mp3).`);
+      } catch (err) {
+        setStatus("Audio export failed: " + err.message);
+      }
+    });
+
+    async function encodeWithLameJs(blob) {
+      const arrayBuffer = await blob.arrayBuffer();
+      const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const decoded = await audioCtx.decodeAudioData(arrayBuffer);
+      const samples = decoded.getChannelData(0);
+      const sampleRate = decoded.sampleRate;
+
+      const pcm16 = new Int16Array(samples.length);
+      for (let i = 0; i < samples.length; i++) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      }
+
+      const encoder = new window.lamejs.Mp3Encoder(1, sampleRate, 128);
+      const mp3Data = [];
+      const blockSize = 1152;
+
+      for (let i = 0; i < pcm16.length; i += blockSize) {
+        const chunk = pcm16.subarray(i, i + blockSize);
+        const mp3buf = encoder.encodeBuffer(chunk);
+        if (mp3buf.length > 0) mp3Data.push(new Int8Array(mp3buf));
+      }
+
+      const endBuf = encoder.flush();
+      if (endBuf.length > 0) mp3Data.push(new Int8Array(endBuf));
+
+      await audioCtx.close();
+      return new Blob(mp3Data, { type: "audio/mp3" });
+    }
+
+    function downloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+  </script>
+</body>
+</html>
