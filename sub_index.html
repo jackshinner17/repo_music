@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>7-Instrument Web Studio & WAV Exporter</title>
+  <style>
+    :root {
+      --bg: #0f131a;
+      --panel: #171d28;
+      --panel-2: #1f2736;
+      --text: #eef2f7;
+      --muted: #9aa7bd;
+      --accent: #4da3ff;
+      --accent-2: #22c55e;
+      --danger: #ef4444;
+      --border: #2c374b;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 18px;
+    }
+
+    .app {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      gap: 16px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 18px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.2rem;
+      letter-spacing: 0.2px;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.85rem;
+      margin-top: 3px;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+
+    .instruments-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    button {
+      font: inherit;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
+      cursor: pointer;
+      transition: background 0.12s, border-color 0.12s, transform 0.05s;
+    }
+
+    button:hover:not(:disabled) {
+      border-color: var(--accent);
+      background: #273246;
+    }
+
+    button:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .inst-btn {
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 11px;
+    }
+
+    .inst-btn.active {
+      background: rgba(77, 163, 255, 0.18);
+      border-color: var(--accent);
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+
+    .inst-tag {
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    .transport {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn-rec.recording {
+      background: rgba(239, 68, 68, 0.22);
+      border-color: var(--danger);
+      color: #fecaca;
+    }
+
+    .btn-play.playing {
+      background: rgba(34, 197, 94, 0.22);
+      border-color: var(--accent-2);
+      color: #bbf7d0;
+    }
+
+    .btn-export {
+      background: rgba(77, 163, 255, 0.2);
+      border-color: var(--accent);
+    }
+
+    .status {
+      margin-left: auto;
+      font-size: 0.88rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: center;
+      margin-top: 12px;
+      font-size: 0.9rem;
+    }
+
+    label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--muted);
+    }
+
+    input[type="range"] {
+      accent-color: var(--accent);
+    }
+
+    /* Melodic Keyboard */
+    .keyboard-wrap {
+      overflow-x: auto;
+      padding-bottom: 6px;
+      margin-top: 10px;
+    }
+
+    .keyboard {
+      position: relative;
+      display: flex;
+      height: 165px;
+      min-width: 680px;
+      user-select: none;
+    }
+
+    .key-white {
+      flex: 1;
+      height: 100%;
+      background: #f8fafc;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+      border-radius: 0 0 7px 7px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+      padding-bottom: 8px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .key-white.pressed, .key-white:active {
+      background: #93c5fd;
+    }
+
+    .key-black {
+      position: absolute;
+      top: 0;
+      width: 4.2%;
+      height: 62%;
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #0f172a;
+      border-radius: 0 0 5px 5px;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+      padding-bottom: 6px;
+      font-size: 0.68rem;
+      cursor: pointer;
+    }
+
+    .key-black.pressed, .key-black:active {
+      background: #2563eb;
+    }
+
+    .key-hint {
+      font-size: 0.65rem;
+      color: #64748b;
+      margin-top: 2px;
+    }
+
+    .key-black .key-hint {
+      color: #94a3b8;
+    }
+
+    /* Drum Pads */
+    .drum-pads {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .drum-pad {
+      padding: 14px 10px;
+      text-align: center;
+      font-weight: 600;
+      border-radius: 10px;
+    }
+
+    .drum-pad.hit {
+      background: rgba(34, 197, 94, 0.28);
+      border-color: var(--accent-2);
+    }
+
+    .drum-pad small {
+      display: block;
+      color: var(--muted);
+      font-weight: 400;
+      margin-top: 4px;
+    }
+
+    .note-log {
+      margin-top: 10px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      max-height: 90px;
+      overflow-y: auto;
+      background: var(--panel-2);
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div>
+        <h1>7-Instrument Web Studio</h1>
+        <div class="subtitle">
+          Acoustic Piano · Electric Piano · Acoustic Guitar · Electric Guitar · Church Organ · Normal Drums · Electric Drums
+        </div>
+      </div>
+      <div class="controls-row" style="margin-top:0;">
+        <button id="octDownBtn">Octave -</button>
+        <span id="octLabel" style="font-variant-numeric:tabular-nums;">Octave: 4</span>
+        <button id="octUpBtn">Octave +</button>
+      </div>
+    </header>
+
+    <section class="panel">
+      <strong>1. Select Active Instrument</strong>
+      <div class="instruments-grid" id="instrumentGrid"></div>
+
+      <div class="controls-row">
+        <label>
+          Master Gain
+          <input id="gainSlider" type="range" min="0" max="1" step="0.01" value="0.75" />
+        </label>
+        <span style="color:var(--muted);">
+          Tip: You can switch instruments mid-recording so your song uses all 7!
+        </span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <strong>2. Record, Play & Export Song (.WAV)</strong>
+      <div class="transport" style="margin-top:10px;">
+        <button id="recBtn" class="btn-rec">Record</button>
+        <button id="playBtn" class="btn-play" disabled>Play Song</button>
+        <button id="stopBtn" disabled>Stop</button>
+        <button id="exportWavBtn" class="btn-export" disabled>Export .WAV</button>
+        <button id="clearBtn" disabled>Clear</button>
+        <span class="status" id="statusText">Events: 0 | Duration: 0.0s</span>
+      </div>
+      <div class="note-log" id="eventLog">No recorded events yet. Click Record and play notes or drum pads.</div>
+    </section>
+
+    <section class="panel">
+      <strong>3. Play Melodic Instruments</strong>
+      <span style="color:var(--muted); font-size:0.85rem; margin-left:8px;">
+        (Mouse/touch or QWERTY keys: A W S E D F T G Y H U J K)
+      </span>
+      <div class="keyboard-wrap">
+        <div class="keyboard" id="keyboard"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <strong>4. Play Drums (Normal Drums & Electric Drums)</strong>
+      <span style="color:var(--muted); font-size:0.85rem; margin-left:8px;">
+        (Click pads or press keys: Z X C V B N M)
+      </span>
+      <div class="drum-pads" id="drumPads"></div>
+    </section>
+  </div>
+
+  <script>
+    const INSTRUMENTS = [
+      { id: "acoustic_piano", name: "Acoustic Piano", tag: "Bright hammer & decay" },
+      { id: "electric_piano", name: "Electric Piano", tag: "Bell FM/ Rhodes tine" },
+      { id: "acoustic_guitar", name: "Acoustic Guitar", tag: "Warm plucked string" },
+      { id: "electric_guitar", name: "Electric Guitar", tag: "Driven overtone string" },
+      { id: "church_organ", name: "Church Organ", tag: "Pipe harmonics + sustain" },
+      { id: "normal_drums", name: "Normal Drums", tag: "Acoustic kit (1-7 pads)" },
+      { id: "electric_drums", name: "Electric Drums", tag: "808/synth kit (1-7 pads)" }
+    ];
+
+    const DRUM_PADS = [
+      { index: 0, name: "Kick", key: "Z" },
+      { index: 1, name: "Snare", key: "X" },
+      { index: 2, name: "Closed Hat", key: "C" },
+      { index: 3, name: "Open Hat", key: "V" },
+      { index: 4, name: "Low Tom", key: "B" },
+      { index: 5, name: "High Tom", key: "N" },
+      { index: 6, name: "Crash / Rim", key: "M" }
+    ];
+
+    // 1.5 octaves of keys: C, C#, D, D#, E, F, F#, G, G#, A, A#, B, C, C#, D, D#, E, F
+    const KEY_LAYOUT = [
+      { note: "C",  semitone: 0,  black: false, qwerty: "A" },
+      { note: "C#", semitone: 1,  black: true,  qwerty: "W" },
+      { note: "D",  semitone: 2,  black: false, qwerty: "S" },
+      { note: "D#", semitone: 3,  black: true,  qwerty: "E" },
+      { note: "E",  semitone: 4,  black: false, qwerty: "D" },
+      { note: "F",  semitone: 5,  black: false, qwerty: "F" },
+      { note: "F#", semitone: 6,  black: true,  qwerty: "T" },
+      { note: "G",  semitone: 7,  black: false, qwerty: "G" },
+      { note: "G#", semitone: 8,  black: true,  qwerty: "Y" },
+      { note: "A",  semitone: 9,  black: false, qwerty: "H" },
+      { note: "A#", semitone: 10, black: true,  qwerty: "U" },
+      { note: "B",  semitone: 11, black: false, qwerty: "J" },
+      { note: "C",  semitone: 12, black: false, qwerty: "K" },
+      { note: "C#", semitone: 13, black: true,  qwerty: "O" },
+      { note: "D",  semitone: 14, black: false, qwerty: "L" },
+      { note: "D#", semitone: 15, black: true,  qwerty: "P" },
+      { note: "E",  semitone: 16, black: false, qwerty: ";" },
+      { note: "F",  semitone: 17, black: false, qwerty: "'" }
+    ];
+
+    let audioCtx = null;
+    let masterGain = null;
+    let activeInstrument = INSTRUMENTS[0].id;
+    let baseOctave = 4;
+
+    // Recording & playback state
+    let isRecording = false;
+    let isPlaying = false;
+    let recordStartTime = 0;
+    let recordedEvents = []; // { time, instrument, type: 'note'|'drum', midiOrPad, duration }
+    let playbackTimers = [];
+
+    const instGridEl = document.getElementById("instrumentGrid");
+    const keyboardEl = document.getElementById("keyboard");
+    const drumPadsEl = document.getElementById("drumPads");
+    const gainSlider = document.getElementById("gainSlider");
+    const recBtn = document.getElementById("recBtn");
+    const playBtn = document.getElementById("playBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const exportWavBtn = document.getElementById("exportWavBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const statusText = document.getElementById("statusText");
+    const eventLog = document.getElementById("eventLog");
+    const octLabel = document.getElementById("octLabel");
+
+    function ensureAudioContext(targetCtx = null) {
+      if (targetCtx) return targetCtx;
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new Ctx();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = parseFloat(gainSlider.value);
+        masterGain.connect(audioCtx.destination);
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+      return audioCtx;
+    }
+
+    function midiToFreq(midi) {
+      return 440 * Math.pow(2, (midi - 69) / 12);
+    }
+
+    function createNoiseBuffer(ctx, durationSec = 1.0) {
+      const len = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      return buf;
+    }
+
+    // Synthesize a melodic note onto any AudioContext (live or OfflineAudioContext for WAV export)
+    function triggerMelodic(ctx, dest, instrumentId, midi, startTime, duration = 0.65) {
+      const freq = midiToFreq(midi);
+      const out = ctx.createGain();
+      out.connect(dest);
+
+      if (instrumentId === "acoustic_piano") {
+        const osc1 = ctx.createOscillator();
+        const osc2 = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
+        osc1.type = "triangle";
+        osc2.type = "sine";
+        osc1.frequency.setValueAtTime(freq, startTime);
+        osc2.frequency.setValueAtTime(freq * 2, startTime);
+
+        const osc2Gain = ctx.createGain();
+        osc2Gain.gain.setValueAtTime(0.22, startTime);
+        osc2Gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration * 0.45);
+
+        filter.type = "lowpass";
+        filter.frequency.setValueAtTime(freq * 6, startTime);
+        filter.frequency.exponentialRampToValueAtTime(freq * 1.4, startTime + duration);
+
+        out.gain.setValueAtTime(0.001, startTime);
+        out.gain.linearRampToValueAtTime(0.45, startTime + 0.012);
+        out.gain.exponentialRampToValueAtTime(0.0008, startTime + duration);
+
+        osc1.connect(filter);
+        osc2.connect(osc2Gain);
+        osc2Gain.connect(filter);
+        filter.connect(out);
+
+        osc1.start(startTime);
+        osc2.start(startTime);
+        osc1.stop(startTime + duration + 0.03);
+        osc2.stop(startTime + duration + 0.03);
+      } else if (instrumentId === "electric_piano") {
+        // Rhodes-like FM bell + warm fundamental
+        const carrier = ctx.createOscillator();
+        const mod = ctx.createOscillator();
+        const modGain = ctx.createGain();
+
+        carrier.type = "sine";
+        carrier.frequency.setValueAtTime(freq, startTime);
+
+        mod.type = "sine";
+        mod.frequency.setValueAtTime(freq * 2, startTime);
+        modGain.gain.setValueAtTime(freq * 1.4, startTime);
+        modGain.gain.exponentialRampToValueAtTime(0.5, startTime + duration * 0.6);
+
+        out.gain.setValueAtTime(0.001, startTime);
+        out.gain.linearRampToValueAtTime(0.45, startTime + 0.008);
+        out.gain.exponentialRampToValueAtTime(0.001, startTime + duration * 1.15);
+
+        mod.connect(modGain);
+        modGain.connect(carrier.frequency);
+        carrier.connect(out);
+
+        mod.start(startTime);
+        carrier.start(startTime);
+        mod.stop(startTime + duration * 1.2);
+        carrier.stop(startTime + duration * 1.2);
+      } else if (instrumentId === "acoustic_guitar") {
+        const osc = ctx.createOscillator();
+        const bodyFilter = ctx.createBiquadFilter();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(freq, startTime);
+
+        bodyFilter.type = "lowpass";
+        bodyFilter.frequency.setValueAtTime(freq * 4.5, startTime);
+        bodyFilter.frequency.exponentialRampToValueAtTime(freq * 1.1, startTime + duration * 0.85);
+
+        out.gain.setValueAtTime(0.001, startTime);
+        out.gain.linearRampToValueAtTime(0.38, startTime + 0.01);
+        out.gain.exponentialRampToValueAtTime(0.0008, startTime + duration);
+
+        osc.connect(bodyFilter);
+        bodyFilter.connect(out);
+        osc.start(startTime);
+        osc.stop(startTime + duration + 0.03);
+      } else if (instrumentId === "electric_guitar") {
+        const osc1 = ctx.createOscillator();
+        const osc2 = ctx.createOscillator();
+        const shaper = ctx.createWaveShaper();
+        const lp = ctx.createBiquadFilter();
+
+        osc1.type = "sawtooth";
+        osc2.type = "square";
+        osc1.frequency.setValueAtTime(freq, startTime);
+        osc2.frequency.setValueAtTime(freq * 1.003, startTime);
+
+        const curve = new Float32Array(256);
+        for (let i = 0; i < 256; i++) {
+          const x = (i * 2) / 256 - 1;
+          curve[i] = Math.tanh(x * 3.2);
+        }
+        shaper.curve = curve;
+
+        lp.type = "lowpass";
+        lp.frequency.setValueAtTime(2800, startTime);
+
+        out.gain.setValueAtTime(0.001, startTime);
+        out.gain.linearRampToValueAtTime(0.26, startTime + 0.012);
+        out.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+
+        osc1.connect(shaper);
+        osc2.connect(shaper);
+        shaper.connect(lp);
+        lp.connect(out);
+
+        osc1.start(startTime);
+        osc2.start(startTime);
+        osc1.stop(startTime + duration + 0.03);
+        osc2.stop(startTime + duration + 0.03);
+      } else if (instrumentId === "church_organ") {
+        // Pipe organ drawbars: 8', 4', 2-2/3', 2'
+        const ratios = [1, 2, 3, 4];
+        const weights = [0.45, 0.25, 0.12, 0.14];
+        out.gain.setValueAtTime(0.001, startTime);
+        out.gain.linearRampToValueAtTime(0.32, startTime + 0.05);
+        out.gain.setValueAtTime(0.28, startTime + Math.max(0.06, duration - 0.06));
+        out.gain.exponentialRampToValueAtTime(0.0008, startTime + duration + 0.05);
+
+        ratios.forEach((r, idx) => {
+          const pipe = ctx.createOscillator();
+          const pGain = ctx.createGain();
+          pipe.type = "sine";
+          pipe.frequency.setValueAtTime(freq * r, startTime);
+          pGain.gain.setValueAtTime(weights[idx], startTime);
+          pipe.connect(pGain);
+          pGain.connect(out);
+          pipe.start(startTime);
+          pipe.stop(startTime + duration + 0.06);
+        });
+      }
+    }
+
+    // Synthesize a drum hit onto any AudioContext (normal_drums or electric_drums)
+    function triggerDrum(ctx, dest, kitId, padIndex, startTime) {
+      const isElectric = kitId === "electric_drums";
+      const out = ctx.createGain();
+      out.connect(dest);
+
+      if (padIndex === 0) {
+        // Kick
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        const startPitch = isElectric ? 145 : 115;
+        const endPitch = isElectric ? 34 : 44;
+        const dur = isElectric ? 0.45 : 0.28;
+        osc.frequency.setValueAtTime(startPitch, startTime);
+        osc.frequency.exponentialRampToValueAtTime(endPitch, startTime + dur * 0.75);
+
+        out.gain.setValueAtTime(0.85, startTime);
+        out.gain.exponentialRampToValueAtTime(0.001, startTime + dur);
+
+        osc.connect(out);
+        osc.start(startTime);
+        osc.stop(startTime + dur + 0.02);
+      } else if (padIndex === 1) {
+        // Snare
+        const noise = ctx.createBufferSource();
+        noise.buffer = createNoiseBuffer(ctx, 0.25);
+        const hp = ctx.createBiquadFilter();
+        hp.type = "highpass";
+        hp.frequency.setValueAtTime(isElectric ? 1300 : 900, startTime);
+
+        const nGain = ctx.createGain();
+        nGain.gain.setValueAtTime(isElectric ? 0.55 : 0.42, startTime);
+        nGain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.22);
+
+        const body = ctx.createOscillator();
+        body.type = isElectric ? "square" : "triangle";
+        body.frequency.setValueAtTime(isElectric ? 210 : 180, startTime);
+        body.frequency.exponentialRampToValueAtTime(85, startTime + 0.1);
+
+        const bGain = ctx.createGain();
+        bGain.gain.setValueAtTime(0.35, startTime);
+        bGain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.11);
+
+        noise.connect(hp);
+        hp.connect(nGain);
+        nGain.connect(out);
+
+        body.connect(bGain);
+        bGain.connect(out);
+
+        noise.start(startTime);
+        body.start(startTime);
+        noise.stop(startTime + 0.25);
+        body.stop(startTime + 0.12);
+      } else if (padIndex === 2 || padIndex === 3) {
+        // Closed / Open Hi-Hat
+        const open = padIndex === 3;
+        const dur = open ? 0.34 : 0.08;
+        const noise = ctx.createBufferSource();
+        noise.buffer = createNoiseBuffer(ctx, dur + 0.02);
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = "highpass";
+        filter.frequency.setValueAtTime(isElectric ? 7500 : 6200, startTime);
+
+        out.gain.setValueAtTime(open ? 0.32 : 0.26, startTime);
+        out.gain.exponentialRampToValueAtTime(0.001, startTime + dur);
+
+        noise.connect(filter);
+        filter.connect(out);
+        noise.start(startTime);
+        noise.stop(startTime + dur + 0.02);
+      } else if (padIndex === 4 || padIndex === 5) {
+        // Low / High Tom
+        const high = padIndex === 5;
+        const osc = ctx.createOscillator();
+        osc.type = isElectric ? "triangle" : "sine";
+        const f0 = high ? (isElectric ? 240 : 195) : (isElectric ? 140 : 110);
+        osc.frequency.setValueAtTime(f0, startTime);
+        osc.frequency.exponentialRampToValueAtTime(f0 * 0.45, startTime + 0.24);
+
+        out.gain.setValueAtTime(0.55, startTime);
+        out.gain.exponentialRampToValueAtTime(0.001, startTime + 0.25);
+
+        osc.connect(out);
+        osc.start(startTime);
+        osc.stop(startTime + 0.26);
+      } else {
+        // Crash / Rimshot
+        const noise = ctx.createBufferSource();
+        noise.buffer = createNoiseBuffer(ctx, 0.65);
+        const bp = ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.setValueAtTime(isElectric ? 3800 : 4800, startTime);
+        bp.Q.value = isElectric ? 2.5 : 0.9;
+
+        out.gain.setValueAtTime(0.35, startTime);
+        out.gain.exponentialRampToValueAtTime(0.001, startTime + 0.6);
+
+        noise.connect(bp);
+        bp.connect(out);
+        noise.start(startTime);
+        noise.stop(startTime + 0.62);
+      }
+    }
+
+    function recordEvent(ev) {
+      if (!isRecording) return;
+      const elapsed = Math.max(0, (performance.now() - recordStartTime) / 1000);
+      recordedEvents.push({ ...ev, time: elapsed });
+      updateTransportUI();
+    }
+
+    function playNote(midi, instOverride = null) {
+      const ctx = ensureAudioContext();
+      const inst = instOverride || activeInstrument;
+      const effectiveInst = (inst === "normal_drums" || inst === "electric_drums")
+        ? "acoustic_piano"
+        : inst;
+      triggerMelodic(ctx, masterGain, effectiveInst, midi, ctx.currentTime, 0.65);
+      recordEvent({ instrument: effectiveInst, type: "note", midiOrPad: midi, duration: 0.65 });
+    }
+
+    function playDrumPad(padIndex, instOverride = null) {
+      const ctx = ensureAudioContext();
+      const inst = instOverride || activeInstrument;
+      const kit = (inst === "normal_drums" || inst === "electric_drums")
+        ? inst
+        : "normal_drums";
+      triggerDrum(ctx, masterGain, kit, padIndex, ctx.currentTime);
+      recordEvent({ instrument: kit, type: "drum", midiOrPad: padIndex, duration: 0.35 });
+
+      const padEl = drumPadsEl.querySelector(`[data-pad="${padIndex}"]`);
+      if (padEl) {
+        padEl.classList.add("hit");
+        setTimeout(() => padEl.classList.remove("hit"), 120);
+      }
+    }
+
+    function getSongDuration() {
+      if (recordedEvents.length === 0) return 0;
+      return Math.max(...recordedEvents.map(e => e.time + (e.duration || 0.4)));
+    }
+
+    function updateTransportUI() {
+      const hasEvents = recordedEvents.length > 0;
+      playBtn.disabled = !hasEvents || isRecording;
+      stopBtn.disabled = !isPlaying && !isRecording;
+      exportWavBtn.disabled = !hasEvents || isRecording;
+      clearBtn.disabled = !hasEvents || isRecording;
+
+      recBtn.classList.toggle("recording", isRecording);
+      recBtn.textContent = isRecording ? "Recording..." : "Record";
+
+      playBtn.classList.toggle("playing", isPlaying);
+      playBtn.textContent = isPlaying ? "Playing..." : "Play Song";
+
+      statusText.textContent = `Events: ${recordedEvents.length} | Duration: ${getSongDuration().toFixed(1)}s`;
+
+      if (!hasEvents) {
+        eventLog.textContent = "No recorded events yet. Click Record and play notes or drum pads.";
+      } else {
+        eventLog.textContent = recordedEvents
+          .slice(-12)
+          .map(e => `[${e.time.toFixed(2)}s] ${e.instrument} -> ${e.type === "note" ? "MIDI " + e.midiOrPad : DRUM_PADS[e.midiOrPad].name}`)
+          .join("  |  ");
+      }
+    }
+
+    recBtn.addEventListener("click", () => {
+      ensureAudioContext();
+      if (isRecording) {
+        isRecording = false;
+      } else {
+        stopPlayback();
+        isRecording = true;
+        recordStartTime = performance.now();
+      }
+      updateTransportUI();
+    });
+
+    playBtn.addEventListener("click", () => {
+      if (recordedEvents.length === 0) return;
+      const ctx = ensureAudioContext();
+      stopPlayback();
+      isPlaying = true;
+      updateTransportUI();
+
+      const now = ctx.currentTime + 0.04;
+      recordedEvents.forEach(ev => {
+        if (ev.type === "note") {
+          triggerMelodic(ctx, masterGain, ev.instrument, ev.midiOrPad, now + ev.time, ev.duration || 0.65);
+        } else {
+          triggerDrum(ctx, masterGain, ev.instrument, ev.midiOrPad, now + ev.time);
+        }
+      });
+
+      const totalMs = (getSongDuration() + 0.2) * 1000;
+      const timer = setTimeout(() => {
+        isPlaying = false;
+        updateTransportUI();
+      }, totalMs);
+      playbackTimers.push(timer);
+    });
+
+    function stopPlayback() {
+      playbackTimers.forEach(clearTimeout);
+      playbackTimers = [];
+      isPlaying = false;
+      isRecording = false;
+      updateTransportUI();
+    }
+
+    stopBtn.addEventListener("click", stopPlayback);
+
+    clearBtn.addEventListener("click", () => {
+      stopPlayback();
+      recordedEvents = [];
+      updateTransportUI();
+    });
+
+    // Render stereo WAV from recordedEvents using OfflineAudioContext
+    function audioBufferToWavBlob(buffer) {
+      const numChannels = buffer.numberOfChannels;
+      const sampleRate = buffer.sampleRate;
+      const format = 1; // PCM
+      const bitDepth = 16;
+      const samples = buffer.length;
+      const blockAlign = numChannels * (bitDepth / 8);
+      const byteRate = sampleRate * blockAlign;
+      const dataSize = samples * blockAlign;
+      const arrayBuffer = new ArrayBuffer(44 + dataSize);
+      const view = new DataView(arrayBuffer);
+
+      function writeString(offset, str) {
+        for (let i = 0; i < str.length; i++) {
+          view.setUint8(offset + i, str.charCodeAt(i));
+        }
+      }
+
+      writeString(0, "RIFF");
+      view.setUint32(4, 36 + dataSize, true);
+      writeString(8, "WAVE");
+      writeString(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, format, true);
+      view.setUint16(22, numChannels, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, byteRate, true);
+      view.setUint16(32, blockAlign, true);
+      view.setUint16(34, bitDepth, true);
+      writeString(36, "data");
+      view.setUint32(40, dataSize, true);
+
+      let offset = 44;
+      const channels = [];
+      for (let ch = 0; ch < numChannels; ch++) {
+        channels.push(buffer.getChannelData(ch));
+      }
+
+      for (let i = 0; i < samples; i++) {
+        for (let ch = 0; ch < numChannels; ch++) {
+          const s = Math.max(-1, Math.min(1, channels[ch][i]));
+          const int16 = s < 0 ? s * 0x8000 : s * 0x7fff;
+          view.setInt16(offset, int16, true);
+          offset += 2;
+        }
+      }
+
+      return new Blob([arrayBuffer], { type: "audio/wav" });
+    }
+
+    exportWavBtn.addEventListener("click", async () => {
+      if (recordedEvents.length === 0) return;
+      exportWavBtn.disabled = true;
+      exportWavBtn.textContent = "Rendering...";
+
+      try {
+        const sampleRate = 44100;
+        const duration = Math.max(1.0, getSongDuration() + 0.6);
+        const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+        const offline = new OfflineCtx(2, Math.ceil(sampleRate * duration), sampleRate);
+        const offGain = offline.createGain();
+        offGain.gain.value = parseFloat(gainSlider.value);
+        offGain.connect(offline.destination);
+
+        recordedEvents.forEach(ev => {
+          if (ev.type === "note") {
+            triggerMelodic(offline, offGain, ev.instrument, ev.midiOrPad, ev.time, ev.duration || 0.65);
+          } else {
+            triggerDrum(offline, offGain, ev.instrument, ev.midiOrPad, ev.time);
+          }
+        });
+
+        const renderedBuffer = await offline.startRendering();
+        const wavBlob = audioBufferToWavBlob(renderedBuffer);
+        const url = URL.createObjectURL(wavBlob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "my-7-instrument-song.wav";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      } finally {
+        exportWavBtn.textContent = "Export .WAV";
+        updateTransportUI();
+      }
+    });
+
+    gainSlider.addEventListener("input", () => {
+      if (masterGain) {
+        masterGain.gain.value = parseFloat(gainSlider.value);
+      }
+    });
+
+    document.getElementById("octDownBtn").addEventListener("click", () => {
+      baseOctave = Math.max(1, baseOctave - 1);
+      octLabel.textContent = `Octave: ${baseOctave}`;
+    });
+
+    document.getElementById("octUpBtn").addEventListener("click", () => {
+      baseOctave = Math.min(7, baseOctave + 1);
+      octLabel.textContent = `Octave: ${baseOctave}`;
+    });
+
+    // Build Instrument Buttons
+    INSTRUMENTS.forEach(inst => {
+      const btn = document.createElement("button");
+      btn.className = "inst-btn" + (inst.id === activeInstrument ? " active" : "");
+      btn.dataset.id = inst.id;
+      btn.innerHTML = `<span>${inst.name}</span><span class="inst-tag">${inst.tag}</span>`;
+      btn.addEventListener("click", () => {
+        activeInstrument = inst.id;
+        instGridEl.querySelectorAll(".inst-btn").forEach(el => {
+          el.classList.toggle("active", el.dataset.id === activeInstrument);
+        });
+      });
+      instGridEl.appendChild(btn);
+    });
+
+    // Build Keyboard (12 white keys = 100% width / 12)
+    const whiteKeys = KEY_LAYOUT.filter(k => !k.black);
+    const whiteWidthPct = 100 / whiteKeys.length;
+    let whiteIndex = 0;
+
+    KEY_LAYOUT.forEach(k => {
+      const el = document.createElement("div");
+      el.dataset.semitone = k.semitone;
+      if (!k.black) {
+        el.className = "key-white";
+        el.innerHTML = `<span>${k.note}</span><span class="key-hint">${k.qwerty}</span>`;
+        el.addEventListener("pointerdown", () => {
+          el.classList.add("pressed");
+          playNote((baseOctave + 1) * 12 + k.semitone);
+        });
+        el.addEventListener("pointerup", () => el.classList.remove("pressed"));
+        el.addEventListener("pointerleave", () => el.classList.remove("pressed"));
+        keyboardEl.appendChild(el);
+        whiteIndex++;
+      } else {
+        el.className = "key-black";
+        const leftPct = whiteIndex * whiteWidthPct - 2.1;
+        el.style.left = `${leftPct}%`;
+        el.innerHTML = `<span>${k.note}</span><span class="key-hint">${k.qwerty}</span>`;
+        el.addEventListener("pointerdown", (e) => {
+          e.stopPropagation();
+          el.classList.add("pressed");
+          playNote((baseOctave + 1) * 12 + k.semitone);
+        });
+        el.addEventListener("pointerup", () => el.classList.remove("pressed"));
+        el.addEventListener("pointerleave", () => el.classList.remove("pressed"));
+        keyboardEl.appendChild(el);
+      }
+    });
+
+    // Build Drum Pads
+    DRUM_PADS.forEach(pad => {
+      const btn = document.createElement("button");
+      btn.className = "drum-pad";
+      btn.dataset.pad = pad.index;
+      btn.innerHTML = `${pad.name}<small>Key: ${pad.key}</small>`;
+      btn.addEventListener("pointerdown", () => playDrumPad(pad.index));
+      drumPadsEl.appendChild(btn);
+    });
+
+    // QWERTY keyboard support
+    const qwertyNoteMap = {};
+    KEY_LAYOUT.forEach(k => {
+      qwertyNoteMap[k.qwerty.toLowerCase()] = k.semitone;
+    });
+
+    const qwertyDrumMap = {};
+    DRUM_PADS.forEach(p => {
+      qwertyDrumMap[p.key.toLowerCase()] = p.index;
+    });
+
+    const heldKeys = new Set();
+    window.addEventListener("keydown", (e) => {
+      if (e.repeat) return;
+      const key = e.key.toLowerCase();
+      if (heldKeys.has(key)) return;
+      heldKeys.add(key);
+
+      if (key in qwertyNoteMap) {
+        const midi = (baseOctave + 1) * 12 + qwertyNoteMap[key];
+        playNote(midi);
+        const keyEl = keyboardEl.querySelector(`[data-semitone="${qwertyNoteMap[key]}"]`);
+        if (keyEl) keyEl.classList.add("pressed");
+      } else if (key in qwertyDrumMap) {
+        playDrumPad(qwertyDrumMap[key]);
+      }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      const key = e.key.toLowerCase();
+      heldKeys.delete(key);
+      if (key in qwertyNoteMap) {
+        const keyEl = keyboardEl.querySelector(`[data-semitone="${qwertyNoteMap[key]}"]`);
+        if (keyEl) keyEl.classList.remove("pressed");
+      }
+    });
+  </script>
+</body>
+</html>
